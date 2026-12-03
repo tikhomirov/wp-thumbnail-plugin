@@ -3,6 +3,7 @@
 namespace KamaThumb\Domain\Services;
 
 use KamaThumb\Domain\Contracts\ImageProcessorInterface;
+use KamaThumb\Domain\Contracts\RemoteImageFetcherInterface;
 use KamaThumb\Domain\Contracts\StorageInterface;
 use KamaThumb\Domain\ValueObjects\ImageSource;
 use KamaThumb\Domain\ValueObjects\ThumbnailProfile;
@@ -12,6 +13,7 @@ final class ThumbnailGenerator
     public function __construct(
         protected ImageProcessorInterface $processor,
         protected StorageInterface $storage,
+        protected ?RemoteImageFetcherInterface $remoteImageFetcher = null,
     ) {}
 
     public function generate(ImageSource $source, ThumbnailProfile $profile): ?string
@@ -25,24 +27,32 @@ final class ThumbnailGenerator
             return $this->storage->url($cacheKey);
         }
 
+        $sourcePath = $source->getPath();
+        $temporarySourcePath = null;
         if (! $source->isLocal()) {
-            return null;
+            $temporarySourcePath = $this->remoteImageFetcher?->download($source->getUrl());
+            $sourcePath = $temporarySourcePath;
         }
 
-        $sourcePath = $source->getPath();
         if (! $sourcePath || ! file_exists($sourcePath)) {
             return null;
         }
 
-        $success = $this->processor->process([
-            'source_path'      => $sourcePath,
-            'destination_path' => $cachePath,
-            'width'            => $profile->getWidth(),
-            'height'           => $profile->getHeight(),
-            'crop'             => $profile->getCrop(),
-            'quality'          => $profile->getQuality(),
-            'format'           => $profile->getFormat(),
-        ]);
+        try {
+            $success = $this->processor->process([
+                'source_path'      => $sourcePath,
+                'destination_path' => $cachePath,
+                'width'            => $profile->getWidth(),
+                'height'           => $profile->getHeight(),
+                'crop'             => $profile->getCrop(),
+                'quality'          => $profile->getQuality(),
+                'format'           => $profile->getFormat(),
+            ]);
+        } finally {
+            if ($temporarySourcePath !== null) {
+                @unlink($temporarySourcePath);
+            }
+        }
 
         if (! $success) {
             return null;
@@ -122,7 +132,8 @@ final class ThumbnailGenerator
         ];
 
         $filename = implode('_', $parts);
-        $extension = $profile->getFormat() ?? pathinfo($source->getUrl(), PATHINFO_EXTENSION);
+        $sourcePath = parse_url($source->getUrl(), PHP_URL_PATH);
+        $extension = $profile->getFormat() ?? pathinfo(is_string($sourcePath) ? $sourcePath : $source->getUrl(), PATHINFO_EXTENSION);
 
         return $filename . '.' . $extension;
     }

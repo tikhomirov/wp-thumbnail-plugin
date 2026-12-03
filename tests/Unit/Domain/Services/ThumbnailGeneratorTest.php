@@ -1,6 +1,7 @@
 <?php
 
 use KamaThumb\Domain\Contracts\ImageProcessorInterface;
+use KamaThumb\Domain\Contracts\RemoteImageFetcherInterface;
 use KamaThumb\Domain\Contracts\StorageInterface;
 use KamaThumb\Domain\Services\ThumbnailGenerator;
 use KamaThumb\Domain\ValueObjects\ImageSource;
@@ -119,6 +120,30 @@ it('keeps webp when the processor supports it', function () {
 
     expect($url)->toEndWith('.webp')
         ->and($processor->calls[0]['format'])->toBe('webp');
+});
+
+it('downloads remote images for processing and removes the temporary file', function () {
+    $processor = thumbnail_test_processor(['jpg', 'jpeg', 'png', 'gif']);
+    $sourcePath = thumbnail_test_png();
+    $fetcher = new class($sourcePath) implements RemoteImageFetcherInterface
+    {
+        public function __construct(protected string $path) {}
+
+        public function download(string $url): ?string
+        {
+            return $this->path;
+        }
+    };
+    $generator = new ThumbnailGenerator($processor, thumbnail_test_storage(), $fetcher);
+
+    $url = $generator->generate(
+        ImageSource::fromUrl('https://images.example.com/cover.png?raw=1'),
+        new ThumbnailProfile(720, 360, false, 85),
+    );
+
+    expect($url)->toEndWith('.png')
+        ->and($processor->calls[0]['source_path'])->toBe($sourcePath)
+        ->and(file_exists($sourcePath))->toBeFalse();
 });
 
 it('does not rewrite a format the processor supports', function () {

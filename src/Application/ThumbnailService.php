@@ -53,6 +53,13 @@ final class ThumbnailService
             return $this->resolveFromPostId($args['post_id']);
         }
 
+        if (function_exists('attachment_url_to_postid')) {
+            $attachmentId = attachment_url_to_postid($source);
+            if ($attachmentId) {
+                return $this->resolveFromAttachmentId((int) $attachmentId);
+            }
+        }
+
         return ImageSource::fromUrl($source);
     }
 

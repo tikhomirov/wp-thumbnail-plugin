@@ -68,6 +68,7 @@ final class ServiceContainer
             $this->generator = new ThumbnailGenerator(
                 $this->getImageProcessor(),
                 $this->getStorage(),
+                new WordPressRemoteImageFetcher,
             );
         }
 
